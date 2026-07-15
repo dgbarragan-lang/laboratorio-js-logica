@@ -1,8 +1,23 @@
 const btnEvaluar = document.getElementById("btnEvaluar");
 const btnLimpiar = document.getElementById("btnLimpiar");
+const btnHistorial = document.getElementById("btnHistorial");
+const btnBuscar = document.getElementById("btnBuscar");
+const btnRanking = document.getElementById("btnRanking");
+const buscarNombre = document.getElementById("buscarNombre");
+const historialEvaluados = JSON.parse(localStorage.getItem("historialEvaluados")) || [];
 
 btnEvaluar.addEventListener("click", evaluarEstudiante);
 btnLimpiar.addEventListener("click", limpiarFormulario);
+btnHistorial.addEventListener("click", mostrarHistorial);
+btnBuscar.addEventListener("click", buscarEstudiante);
+btnRanking.addEventListener("click", mostrarRanking);
+buscarNombre.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+        buscarEstudiante();
+    }
+});
+
+mostrarEstadisticas();
 
 function evaluarEstudiante() {
     const nombre = document.getElementById("nombre").value.trim();
@@ -17,12 +32,22 @@ function evaluarEstudiante() {
         return;
     }
 
-    if(nombre.length < 5 ){
+    if (nombre.length < 5) {
         alert("El nombre debe tener al menos 5 caracteres.");
         return;
     }
 
+    if (nombreRepetido(nombre)) {
+        alert("El nombre ya fue registrado. Ingrese un nombre diferente.");
+        return;
+    }
+
     const notas = [Number(nota1), Number(nota2), Number(nota3), Number(nota4)];
+
+    if (notas.some((nota) => Number.isNaN(nota))) {
+        alert("Las notas deben ser valores numéricos válidos.");
+        return;
+    }
 
     if (existenotaInvalidad(notas)) {
         alert("Las notas deben estar entre 0 y 20.");
@@ -32,37 +57,46 @@ function evaluarEstudiante() {
     const promedio = calcularPromedio(notas);
     const { maxNota, minNota } = notaMaxMin(notas);
     const { aprobadas, reprobadas } = notasAprobadasReprobadas(notas);
-    const estado = clasificarEstado(promedio);
+    const promedioSinNotaMin = calcularPromedioSinNotaMin(notas);
+    const estado = clasificarEstado(promedioSinNotaMin);
+    const recomendacionAcademica = obtenerRecomendacion(promedioSinNotaMin);
 
     const estudiante = {
-        nombre: nombre,
-        carrera: carrera,
-        notas: notas,
-        promedio: promedio,
-        notaMaxima: maxNota,
-        notaMinima: minNota,
+        nombre: formatearNombre(nombre),
+        carrera: obtenerNombreCarrera(carrera),
+        notas: notas.map((nota) => Number(nota.toFixed(2))),
+        promedio: Number(promedio.toFixed(2)),
+        notaMaxima: Number(maxNota.toFixed(2)),
+        notaMinima: Number(minNota.toFixed(2)),
         aprobadas: aprobadas,
         reprobadas: reprobadas,
-        ncaracteres: ncaracteres(nombre),
-        estado: estado
+        ncaracteres: nombre.length,
+        estado: estado,
+        recomendacionAcademica: recomendacionAcademica,
+        promedioSinNotaMin: Number(promedioSinNotaMin.toFixed(2)),
+        beca: obtenerBeca(carrera, promedioSinNotaMin)
     };
 
-    mostrarResultados(construirMensaje(estudiante), obtenerColorEstado(estado), mostrarBeca(estudiante));
-    mostrarJSON(estudiante);
-    console.table(estudiante);
+    historialEvaluados.push(estudiante);
+    guardarHistorial();
+
+    mostrarResultados(construirMensaje(estudiante), obtenerColorEstado(estado));
+    mostrarBeca(estudiante);
+    mostrarEstadisticas();
+    mostrarJSON();
+    console.table(historialEvaluados);
+    limpiarFormulario();
 }
 
 function calcularPromedio(notas) {
-    let suma = 0;
-    for (let i = 0; i < notas.length; i++) {
-        suma += notas[i];
-    }
+    const suma = notas.reduce((total, nota) => total + nota, 0);
     return suma / notas.length;
 }
 
 function notaMaxMin(notas) {
     let maxNota = notas[0];
     let minNota = notas[0];
+
     for (let i = 1; i < notas.length; i++) {
         if (notas[i] > maxNota) {
             maxNota = notas[i];
@@ -71,16 +105,12 @@ function notaMaxMin(notas) {
             minNota = notas[i];
         }
     }
+
     return { maxNota, minNota };
 }
 
 function existenotaInvalidad(notas) {
-    for (let i = 0; i < notas.length; i++) {
-        if (notas[i] < 0 || notas[i] > 20) {
-            return true;
-        }
-    }
-    return false;
+    return notas.some((nota) => nota < 0 || nota > 20);
 }
 
 function clasificarEstado(promedio) {
@@ -88,13 +118,25 @@ function clasificarEstado(promedio) {
         return "Aprobado";
     } else if (promedio >= 10) {
         return "Recuperación";
-    } else {
-        return "Reprobado";
     }
+    return "Reprobado";
 }
+
+function obtenerRecomendacion(promedio) {
+    if (promedio >= 18) {
+        return "Mantener el desempeño y apoyar a compañeros.";
+    } else if (promedio >= 14) {
+        return "Reforzar temas específicos.";
+    } else if (promedio >= 10) {
+        return "Asistir a tutorías y practicar ejercicios.";
+    }
+    return "Repetir contenidos base y solicitar acompañamiento.";
+}
+
 function notasAprobadasReprobadas(notas) {
     let aprobadas = 0;
     let reprobadas = 0;
+
     for (let i = 0; i < notas.length; i++) {
         if (notas[i] >= 14) {
             aprobadas++;
@@ -102,6 +144,7 @@ function notasAprobadasReprobadas(notas) {
             reprobadas++;
         }
     }
+
     return { aprobadas, reprobadas };
 }
 
@@ -121,39 +164,75 @@ function obtenerColorEstado(estado) {
             return "secondary";
     }
 }
-function becas(carrera, promedio) {
-    if (carrera === "Tecnologías de la Información" && promedio >= 18) {
+
+function obtenerNombreCarrera(codigo) {
+    const carreras = {
+        TI: "Tecnologías de la Información",
+        Software: "Software",
+        Redes: "Redes"
+    };
+    return carreras[codigo] || codigo;
+}
+
+function obtenerBeca(carrera, promedio) {
+    if (carrera === "TI" && promedio >= 18) {
         return "Beca del 100%";
-    }else if(carrera === "Software" && promedio >= 17) {
+    } else if (carrera === "Software" && promedio >= 17) {
         return "Beca del 80%";
-    }else if (carrera === "Redes" && promedio >= 16) {
+    } else if (carrera === "Redes" && promedio >= 16) {
         return "Beca del 60%";
     }
     return "Sin beca";
 }
 
-function construirMensaje(estudiante) {
-    return `El estudiante ${estudiante.nombre} de la carrera ${estudiante.carrera} 
-    tiene un promedio de ${estudiante.promedio.toFixed(2)} tiene una nota máxima 
-    de ${estudiante.notaMaxima} y una nota mínima de ${estudiante.notaMinima}, tiene aprobadas ${estudiante.aprobadas} y reprobadas ${estudiante.reprobadas}, y beca obtenida: ${becas(estudiante.carrera, estudiante.promedio)}
-    y su estado es: ${estudiante.estado}.`;
+function calcularPromedioSinNotaMin(notas) {
+    const notasCopia = [...notas];
+    const minNota = Math.min(...notasCopia);
+    const indiceMin = notasCopia.findIndex((nota) => nota === minNota);
+
+    if (indiceMin === -1) {
+        return 0;
+    }
+
+    notasCopia.splice(indiceMin, 1);
+    return calcularPromedio(notasCopia);
 }
+
+function formatearNombre(nombre) {
+    return nombre
+        .toLowerCase()
+        .split(" ")
+        .map((palabra) => palabra.charAt(0).toUpperCase() + palabra.slice(1))
+        .join(" ");
+}
+
+function guardarHistorial() {
+    localStorage.setItem(
+        "historialEvaluados",
+        JSON.stringify(historialEvaluados)
+    );
+}
+
+function construirMensaje(estudiante) {
+    return `El estudiante ${estudiante.nombre} de la carrera ${estudiante.carrera} tiene un promedio general de ${estudiante.promedio.toFixed(2)}, un promedio sin la nota más baja de ${estudiante.promedioSinNotaMin.toFixed(2)}, una nota máxima de ${estudiante.notaMaxima} y una nota mínima de ${estudiante.notaMinima}. Tiene ${estudiante.aprobadas} aprobadas y ${estudiante.reprobadas} reprobadas. Beca obtenida: ${estudiante.beca}. Recomendación: ${estudiante.recomendacionAcademica}`;
+}
+
 function mostrarBeca(estudiante) {
-    const beca = becas(estudiante.carrera, estudiante.promedio);
     const becaDiv = document.getElementById("beca");
     becaDiv.className = "alert alert-info mt-3";
-    becaDiv.innerHTML = `Beca obtenida: ${beca}`;
+    becaDiv.innerHTML = `Beca obtenida: ${estudiante.beca}`;
 }
+
 function mostrarResultados(mensaje, color) {
     const resultadoDiv = document.getElementById("resultado");
-    resultadoDiv.className = `alert alert-${color}`;
+    resultadoDiv.className = `alert alert-${color} mt-4`;
     resultadoDiv.innerHTML = mensaje;
 }
 
-function mostrarJSON(estudiante) {
+function mostrarJSON() {
     const jsonDiv = document.getElementById("salidaJSON");
-    jsonDiv.className = "bg-dark text-white p-3 rounded";
-    jsonDiv.textContent = JSON.stringify(estudiante, null, 2);
+    jsonDiv.className = "bg-dark text-white p-3 rounded mt-3";
+    jsonDiv.textContent = JSON.stringify(historialEvaluados, null, 2);
 }
 
 function limpiarFormulario() {
@@ -163,4 +242,143 @@ function limpiarFormulario() {
     document.getElementById("nota2").value = "";
     document.getElementById("nota3").value = "";
     document.getElementById("nota4").value = "";
+}
+
+function mostrarEstadisticas() {
+    const estadisticasDiv = document.getElementById("estadisticas");
+    const total = historialEvaluados.length;
+    const aprobados = historialEvaluados.filter((estudiante) => estudiante.estado === "Aprobado").length;
+    const recuperacion = historialEvaluados.filter((estudiante) => estudiante.estado === "Recuperación").length;
+    const reprobados = historialEvaluados.filter((estudiante) => estudiante.estado === "Reprobado").length;
+    const promedioGeneral = total > 0
+        ? calcularPromedio(historialEvaluados.map((estudiante) => estudiante.promedioSinNotaMin))
+        : 0;
+
+    estadisticasDiv.innerHTML = `
+        <strong>Estudiantes evaluados:</strong> ${total}<br>
+        <strong>Aprobados:</strong> ${aprobados}<br>
+        <strong>Recuperación:</strong> ${recuperacion}<br>
+        <strong>Reprobados:</strong> ${reprobados}<br>
+        <strong>Promedio general del curso:</strong> ${promedioGeneral.toFixed(2)}
+    `;
+}
+
+function mostrarHistorial() {
+    const contenedor = document.getElementById("tablaHistorial");
+
+    if (historialEvaluados.length === 0) {
+        contenedor.innerHTML = "<p class='text-muted'>Aún no hay estudiantes evaluados.</p>";
+        return;
+    }
+
+    const filas = historialEvaluados.map((estudiante, index) => `
+        <tr>
+            <td>${index + 1}</td>
+            <td>${estudiante.nombre}</td>
+            <td>${estudiante.carrera}</td>
+            <td>${estudiante.promedioSinNotaMin.toFixed(2)}</td>
+            <td>${estudiante.estado}</td>
+            <td>${estudiante.beca}</td>
+        </tr>
+    `).join("");
+
+    contenedor.innerHTML = `
+        <table class="table table-striped table-bordered mt-3">
+            <thead>
+                <tr>
+                    <th>#</th>
+                    <th>Nombre</th>
+                    <th>Carrera</th>
+                    <th>Promedio sin nota mínima</th>
+                    <th>Estado</th>
+                    <th>Beca</th>
+                </tr>
+            </thead>
+            <tbody>${filas}</tbody>
+        </table>
+    `;
+}
+
+function buscarEstudiante() {
+    const texto = document.getElementById("buscarNombre").value.trim().toLowerCase();
+    const contenedor = document.getElementById("tablaHistorial");
+
+    if (texto === "") {
+        mostrarHistorial();
+        return;
+    }
+
+    const filtrados = historialEvaluados.filter((estudiante) => estudiante.nombre.toLowerCase().includes(texto));
+
+    if (filtrados.length === 0) {
+        contenedor.innerHTML = "<p class='text-muted'>No se encontró ningún estudiante con ese nombre.</p>";
+        return;
+    }
+
+    const filas = filtrados.map((estudiante, index) => `
+        <tr>
+            <td>${index + 1}</td>
+            <td>${estudiante.nombre}</td>
+            <td>${estudiante.carrera}</td>
+            <td>${estudiante.promedioSinNotaMin.toFixed(2)}</td>
+            <td>${estudiante.estado}</td>
+            <td>${estudiante.beca}</td>
+        </tr>
+    `).join("");
+
+    contenedor.innerHTML = `
+        <table class="table table-striped table-bordered mt-3">
+            <thead>
+                <tr>
+                    <th>#</th>
+                    <th>Nombre</th>
+                    <th>Carrera</th>
+                    <th>Promedio sin nota mínima</th>
+                    <th>Estado</th>
+                    <th>Beca</th>
+                </tr>
+            </thead>
+            <tbody>${filas}</tbody>
+        </table>
+    `;
+}
+
+function mostrarRanking() {
+    const contenedor = document.getElementById("tablaHistorial");
+
+    if (historialEvaluados.length === 0) {
+        contenedor.innerHTML = "<p class='text-muted'>No hay estudiantes para rankear.</p>";
+        return;
+    }
+
+    const ranking = [...historialEvaluados].sort((a, b) => b.promedioSinNotaMin - a.promedioSinNotaMin);
+    const filas = ranking.map((estudiante, index) => `
+        <tr>
+            <td>${index + 1}</td>
+            <td>${estudiante.nombre}</td>
+            <td>${estudiante.carrera}</td>
+            <td>${estudiante.promedioSinNotaMin.toFixed(2)}</td>
+            <td>${estudiante.estado}</td>
+        </tr>
+    `).join("");
+
+    contenedor.innerHTML = `
+        <table class="table table-striped table-bordered mt-3">
+            <thead>
+                <tr>
+                    <th>#</th>
+                    <th>Nombre</th>
+                    <th>Carrera</th>
+                    <th>Promedio sin nota mínima</th>
+                    <th>Estado</th>
+                </tr>
+            </thead>
+            <tbody>${filas}</tbody>
+        </table>
+    `;
+}
+
+function nombreRepetido(nombre) {
+    const nombreNormalizado = formatearNombre(nombre).toLowerCase();
+    return historialEvaluados.some((estudiante) => estudiante.nombre.toLowerCase() === nombreNormalizado);
 }

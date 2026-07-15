@@ -51,7 +51,21 @@
  
         <button id="btnEvaluar" class="btn btn-primary mt-4">Evaluar</button>
         <button id="btnLimpiar" class="btn btn-outline-secondary mt-4">Limpiar</button>
-        
+
+        <div class="d-flex flex-wrap gap-2 mt-4">
+          <button id="btnHistorial" class="btn btn-outline-info">Ver historial</button>
+          <button id="btnBuscar" class="btn btn-outline-primary">Buscar por nombre</button>
+          <button id="btnRanking" class="btn btn-outline-dark">Ranking</button>
+        </div>
+
+        <div class="row g-2 mt-3">
+          <div class="col-md-6">
+            <input id="buscarNombre" type="text" class="form-control" placeholder="Buscar estudiante por nombre">
+          </div>
+        </div>
+
+        <div id="estadisticas" class="alert alert-secondary mt-4"></div>
+        <div id="tablaHistorial" class="mt-4"></div>
         <div id="beca" class="alert mt-4 d-none"></div>
         <div id="resultado" class="alert mt-4 d-none"></div>
         <pre id="salidaJSON" class="bg-dark text-white p-3 rounded d-none"></pre>
